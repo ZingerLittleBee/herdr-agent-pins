@@ -1,0 +1,15 @@
+{
+  "name": "herdr-agent-pins",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Persistently pin Herdr agent sessions to the top of the Agents sidebar.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/cli.js && node --test"
+  },
+  "license": "MIT"
+}
