@@ -224,21 +224,26 @@ test("toggle removes an existing weak binding after strong identity appears", ()
   assert.deepEqual(togglePin(weakState, strongSession), { version: 1, pins: [] });
 });
 
-test("toggle removes every identity that matches the live Agent Session", () => {
-  const state = createPinState([
-    { identity: { type: "weak", terminalId: "terminal-1" } },
-    {
-      identity: {
-        type: "strong",
-        source: "codex",
-        agent: "agent-1",
-        kind: "codex",
-        value: "session-1",
-      },
-    },
-  ]);
+test("toggle removes only the unique live binding and preserves missing Pins", () => {
+  const weakState = togglePin(createPinState(), { terminalId: "terminal-1" });
+  const state = togglePin(weakState, {
+    ...strongSession,
+    terminalId: "terminal-2",
+  });
+  const movedStrongSession = {
+    ...strongSession,
+    terminalId: "terminal-1",
+  };
 
-  assert.deepEqual(togglePin(state, strongSession), { version: 1, pins: [] });
+  assert.equal(bindPins(state, [movedStrongSession])[0].session, null);
+  assert.equal(bindPins(state, [movedStrongSession])[1].session, movedStrongSession);
+  assert.deepEqual(togglePin(state, movedStrongSession), {
+    version: 1,
+    pins: [{
+      rank: 0,
+      identity: { type: "weak", terminalId: "terminal-1" },
+    }],
+  });
 });
 
 test("toggle rejects a descriptor with no usable identity", () => {

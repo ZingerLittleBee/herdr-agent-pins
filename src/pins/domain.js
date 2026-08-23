@@ -75,9 +75,10 @@ export function togglePin(state, session) {
     throw new TypeError("An Agent Session identity or terminal ID is required");
   }
 
-  const remainingPins = state.pins.filter((pin) => !identityMatches(pin.identity, session));
-  if (remainingPins.length !== state.pins.length) {
-    return createPinState(remainingPins);
+  const boundIndex = bindPins(state, [session])
+    .findIndex((binding) => binding.session !== null);
+  if (boundIndex !== -1) {
+    return createPinState(state.pins.filter((_, index) => index !== boundIndex));
   }
 
   return createPinState([...state.pins, { identity }]);

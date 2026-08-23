@@ -150,15 +150,38 @@ export class PinStateStore {
     }
 
     const lock = await this.#acquireLock();
+    let committed = false;
+    let failed = false;
+    let failure;
+    let result;
     try {
       const current = await this.load();
       const next = validateState(await updater(current));
       await lock.assertOwned();
       await this.#replace(next, lock.token);
-      return next;
-    } finally {
-      await lock.release();
+      committed = true;
+      result = next;
+    } catch (error) {
+      failed = true;
+      failure = error;
     }
+
+    try {
+      await lock.release();
+    } catch (error) {
+      if (!committed) {
+        if (failed) {
+          throw failure;
+        }
+        throw error;
+      }
+      return result;
+    }
+
+    if (failed) {
+      throw failure;
+    }
+    return result;
   }
 
   async #acquireLock() {
@@ -230,58 +253,31 @@ export class PinStateStore {
   }
 
   async #recoverStaleLock() {
-    let token;
-    let acquiredAt;
+    let entries;
     try {
-      const entries = await this.fileSystem.readdir(this.lockPath, { withFileTypes: true });
-      token = entries.find((entry) => entry.isDirectory())?.name;
-      if (token !== undefined) {
-        const owner = JSON.parse(
-          await this.fileSystem.readFile(
-            join(this.lockPath, token, "owner.json"),
-            "utf8",
-          ),
-        );
-        if (
-          isRecord(owner)
-          && owner.token === token
-          && Number.isFinite(owner.acquiredAt)
-        ) {
-          acquiredAt = owner.acquiredAt;
-        }
-      }
+      entries = await this.fileSystem.readdir(this.lockPath, { withFileTypes: true });
     } catch (error) {
-      if (!hasErrorCode(error, "ENOENT") && !(error instanceof SyntaxError)) {
-        throw new PinStateError(
-          "STATE_LOCK_IO",
-          "Failed to inspect the Pin state lock",
-          { cause: error },
-        );
+      if (hasErrorCode(error, "ENOENT")) {
+        return true;
       }
+      throw new PinStateError(
+        "STATE_LOCK_IO",
+        "Failed to inspect the Pin state lock",
+        { cause: error },
+      );
     }
 
-    if (token !== undefined) {
-      try {
-        acquiredAt = (
-          await this.fileSystem.stat(join(this.lockPath, token, "lease"))
-        ).mtimeMs;
-      } catch (error) {
-        if (!hasErrorCode(error, "ENOENT")) {
-          throw new PinStateError(
-            "STATE_LOCK_IO",
-            "Failed to inspect the Pin state lock lease",
-            { cause: error },
-          );
-        }
+    const ownerEntries = entries.filter((entry) => (
+      entry.isDirectory() && !entry.name.startsWith(".recovering-")
+    ));
+    if (ownerEntries.length === 0) {
+      if (entries.length !== 0) {
+        return false;
       }
-    }
 
-    if (acquiredAt === undefined) {
+      let lockCreatedAt;
       try {
-        const agePath = token === undefined
-          ? this.lockPath
-          : join(this.lockPath, token);
-        acquiredAt = (await this.fileSystem.stat(agePath)).mtimeMs;
+        lockCreatedAt = (await this.fileSystem.stat(this.lockPath)).mtimeMs;
       } catch (error) {
         if (hasErrorCode(error, "ENOENT")) {
           return true;
@@ -292,17 +288,9 @@ export class PinStateStore {
           { cause: error },
         );
       }
-    }
-
-    if (this.clock() - acquiredAt < this.staleLockMs) {
-      return false;
-    }
-
-    const recoveredPath = join(
-      this.lockPath,
-      `.recovering-${token}.${process.pid}.${randomUUID()}`,
-    );
-    if (token === undefined) {
+      if (this.clock() - lockCreatedAt < this.staleLockMs) {
+        return false;
+      }
       try {
         await this.fileSystem.rmdir(this.lockPath);
         return true;
@@ -320,6 +308,60 @@ export class PinStateStore {
         );
       }
     }
+    if (ownerEntries.length !== 1) {
+      return false;
+    }
+
+    const token = ownerEntries[0].name;
+    let owner;
+    try {
+      owner = JSON.parse(
+        await this.fileSystem.readFile(
+          join(this.lockPath, token, "owner.json"),
+          "utf8",
+        ),
+      );
+    } catch (error) {
+      if (hasErrorCode(error, "ENOENT") || error instanceof SyntaxError) {
+        return false;
+      }
+      throw new PinStateError(
+        "STATE_LOCK_IO",
+        "Failed to inspect the Pin state lock owner",
+        { cause: error },
+      );
+    }
+    if (
+      !isRecord(owner)
+      || owner.token !== token
+      || !Number.isFinite(owner.acquiredAt)
+    ) {
+      return false;
+    }
+
+    let acquiredAt = owner.acquiredAt;
+    try {
+      acquiredAt = (
+        await this.fileSystem.stat(join(this.lockPath, token, "lease"))
+      ).mtimeMs;
+    } catch (error) {
+      if (!hasErrorCode(error, "ENOENT")) {
+        throw new PinStateError(
+          "STATE_LOCK_IO",
+          "Failed to inspect the Pin state lock lease",
+          { cause: error },
+        );
+      }
+    }
+
+    if (this.clock() - acquiredAt < this.staleLockMs) {
+      return false;
+    }
+
+    const recoveredPath = join(
+      this.lockPath,
+      `.recovering-${token}.${process.pid}.${randomUUID()}`,
+    );
 
     try {
       await this.fileSystem.rename(join(this.lockPath, token), recoveredPath);
@@ -550,7 +592,11 @@ async function defaultHeartbeatFactory({ leasePath, intervalMs, fileSystem }) {
     stop: async () => {
       stopping = true;
       if (!exited) {
-        await worker.terminate();
+        const exitPromise = new Promise((resolve) => {
+          worker.once("exit", resolve);
+        });
+        worker.postMessage({ type: "stop" });
+        await exitPromise;
       }
       if (failure !== null) {
         throw failure;

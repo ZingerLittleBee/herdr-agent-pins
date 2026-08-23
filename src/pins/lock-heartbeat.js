@@ -12,12 +12,18 @@ async function renewLease() {
   await utimes(leasePath, now, now);
 }
 
-let ready = false;
-try {
-  await renewLease();
-  ready = true;
-  parentPort.postMessage({ type: "ready" });
-} catch (error) {
+let timer;
+let currentRenewal;
+let stopped = false;
+let terminal = false;
+
+function reportFailure(error) {
+  if (terminal) {
+    return;
+  }
+  terminal = true;
+  stopped = true;
+  clearTimeout(timer);
   parentPort.postMessage({
     type: "error",
     message: error instanceof Error ? error.message : String(error),
@@ -25,17 +31,63 @@ try {
   parentPort.close();
 }
 
-if (ready) {
-  const timer = setInterval(async () => {
+function scheduleRenewal() {
+  if (stopped) {
+    return;
+  }
+  timer = setTimeout(async () => {
+    timer = undefined;
+    currentRenewal = renewLease();
     try {
-      await renewLease();
+      await currentRenewal;
     } catch (error) {
-      clearInterval(timer);
-      parentPort.postMessage({
-        type: "error",
-        message: error instanceof Error ? error.message : String(error),
-      });
-      parentPort.close();
+      reportFailure(error);
+      return;
+    } finally {
+      currentRenewal = undefined;
+    }
+    if (!stopped) {
+      scheduleRenewal();
     }
   }, intervalMs);
+}
+
+async function stop() {
+  if (terminal) {
+    return;
+  }
+  stopped = true;
+  clearTimeout(timer);
+  if (currentRenewal !== undefined) {
+    try {
+      await currentRenewal;
+    } catch {
+      return;
+    }
+  }
+  if (terminal) {
+    return;
+  }
+  terminal = true;
+  parentPort.postMessage({ type: "stopped" });
+  parentPort.close();
+}
+
+parentPort.on("message", (message) => {
+  if (message?.type === "stop") {
+    void stop();
+  }
+});
+
+try {
+  currentRenewal = renewLease();
+  await currentRenewal;
+  currentRenewal = undefined;
+  if (!stopped) {
+    parentPort.postMessage({ type: "ready" });
+    scheduleRenewal();
+  }
+} catch (error) {
+  currentRenewal = undefined;
+  reportFailure(error);
 }
