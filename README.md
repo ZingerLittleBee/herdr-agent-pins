@@ -26,11 +26,13 @@ cd herdr-agent-pins
 herdr plugin link .
 ```
 
-Herdr runs `sync` after server restore. To apply saved Pins immediately after linking, invoke it once:
+If a Herdr server is already running when you install or link the plugin, invoke `sync` once because registration does not run startup hooks:
 
 ```bash
 herdr plugin action invoke dev.herdr.agent-pins.sync
 ```
+
+Herdr also runs `sync` automatically after the next server restore.
 
 ## Actions
 
@@ -52,7 +54,7 @@ Add a plugin action binding to your Herdr `config.toml`:
 
 ```toml
 [[keys.command]]
-key = "prefix+p"
+key = "prefix+alt+p"
 type = "plugin_action"
 command = "dev.herdr.agent-pins.toggle-pin"
 description = "toggle Agent Pin"
@@ -92,11 +94,19 @@ herdr plugin action invoke dev.herdr.agent-pins.sync
 
 Pins are stored in `pins.json` under the Herdr-provided `$HERDR_PLUGIN_STATE_DIR`. The plugin writes this file atomically and does not discard saved Pins merely because a session is temporarily missing.
 
-Herdr plugin v1 has no separate update command. Reinstall the GitHub source to replace the managed checkout while preserving plugin config and state:
+Herdr plugin v1 has no separate update command. For a GitHub-managed installation, reinstall the GitHub source to replace the managed checkout while preserving plugin config and state:
 
 ```bash
 herdr plugin install ZingerLittleBee/herdr-agent-pins --yes
 ```
+
+For a linked checkout, update the checkout itself instead:
+
+```bash
+git pull --ff-only
+```
+
+Herdr refuses to install the GitHub source over a linked checkout. To switch from a local link to the GitHub-managed installation, unlink or uninstall the local plugin first. Relink the checkout after an update only when `herdr-plugin.toml` changed.
 
 Remove a GitHub installation with either its plugin ID or source shorthand:
 
@@ -111,7 +121,7 @@ For a local checkout, unlink it without deleting the checkout:
 herdr plugin unlink dev.herdr.agent-pins
 ```
 
-Uninstalling or unlinking unregisters the plugin but does not delete Herdr's plugin config or state directories. Run `clear-pins` before removal if you also want to clear the saved Pins and live projection.
+Uninstalling or unlinking unregisters the plugin and source-clears its active custom Agent view, without disturbing a view owned by another source. Herdr does not delete the plugin config or state directories, so `pins.json` remains. Previously reported `pin_rank` and `pin_icon` pane metadata also remain, and `$pin_icon` can stay visible when it is present in the configured Agent rows. Run `clear-pins` before removal if you also want to delete the saved Pins and clear those tokens from live panes.
 
 ## Troubleshooting
 
