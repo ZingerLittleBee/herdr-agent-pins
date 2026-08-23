@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -12,8 +11,10 @@ import {
   HerdrEarlyCloseError,
   HerdrInvalidJsonError,
   HerdrMismatchedIdError,
+  HerdrRequestSerializationError,
   HerdrTimeoutError,
   HerdrTransportError,
+  windowsPipePathForHerdrSocket,
 } from "../../src/herdr/client.js";
 
 const cleanups = [];
@@ -23,11 +24,10 @@ afterEach(async () => {
 });
 
 async function startSocketServer(handleConnection) {
-  let directory;
-  const socketPath =
-    process.platform === "win32"
-      ? `\\\\.\\pipe\\herdr-agent-pins-${process.pid}-${randomUUID()}`
-      : path.join((directory = await mkdtemp(path.join(os.tmpdir(), "herdr-agent-pins-"))), "api.sock");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "herdr-agent-pins-"));
+  const socketPath = path.join(directory, "api.sock");
+  const listenPath =
+    process.platform === "win32" ? windowsPipePathForHerdrSocket(socketPath) : socketPath;
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket);
@@ -35,22 +35,25 @@ async function startSocketServer(handleConnection) {
     handleConnection(socket);
   });
 
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(socketPath, resolve);
-  });
-
   cleanups.push(async () => {
     for (const socket of sockets) {
       socket.destroy();
     }
-    await new Promise((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    });
-    if (directory !== undefined) {
-      await rm(directory, { recursive: true, force: true });
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
     }
+    await rm(directory, { recursive: true, force: true });
   });
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(listenPath, resolve);
+  });
+  if (process.platform === "win32") {
+    await writeFile(socketPath, "test-marker");
+  }
 
   return socketPath;
 }
@@ -67,6 +70,18 @@ function onRequest(socket, respond) {
   });
 }
 
+async function waitFor(promise, timeoutMs, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test("client requires a positive bounded integer timeout", () => {
   for (const timeoutMs of [0, -1, 1.5, Number.POSITIVE_INFINITY, 2_147_483_648]) {
     assert.throws(
@@ -76,9 +91,23 @@ test("client requires a positive bounded integer timeout", () => {
   }
 });
 
+test("Windows HERDR_SOCKET_PATH prepends the marker path without normalizing it", () => {
+  const markerPath = String.raw`C:\Users\bee\AppData\Local\herdr\api.sock`;
+
+  assert.equal(
+    windowsPipePathForHerdrSocket(markerPath),
+    String.raw`\\.\pipe\C:\Users\bee\AppData\Local\herdr\api.sock`,
+  );
+});
+
 test("request sends one newline-delimited request and buffers a fragmented response", async () => {
   let requestText = "";
+  let resolveSocketClosed;
+  const socketClosed = new Promise((resolve) => {
+    resolveSocketClosed = resolve;
+  });
   const socketPath = await startSocketServer((socket) => {
+    socket.on("close", resolveSocketClosed);
     socket.setEncoding("utf8");
     socket.on("data", (chunk) => {
       requestText += chunk;
@@ -103,11 +132,22 @@ test("request sends one newline-delimited request and buffers a fragmented respo
   assert.deepEqual(Object.keys(JSON.parse(requestText)).sort(), ["id", "method", "params"]);
   assert.equal(JSON.parse(requestText).method, "agent.list");
   assert.deepEqual(JSON.parse(requestText).params, {});
+  await waitFor(socketClosed, 500, "server did not observe the completed client connection close");
 });
 
 test("request rejects malformed JSON with a typed error", async () => {
   const socketPath = await startSocketServer((socket) => {
     socket.end("not-json\n");
+  });
+
+  const client = new HerdrClient(socketPath, { timeoutMs: 500 });
+
+  await assert.rejects(client.request("agent.list", {}), HerdrInvalidJsonError);
+});
+
+test("request rejects a non-object JSON response with a typed error", async () => {
+  const socketPath = await startSocketServer((socket) => {
+    socket.end("null\n");
   });
 
   const client = new HerdrClient(socketPath, { timeoutMs: 500 });
@@ -152,6 +192,52 @@ test("request rejects an explicit Herdr error with its code and message", async 
   });
 });
 
+test("request preserves Herdr invalid_request errors with an empty ID", async () => {
+  const socketPath = await startSocketServer((socket) => {
+    socket.end(
+      `${JSON.stringify({
+        id: "",
+        error: {
+          code: "invalid_request",
+          message: "invalid request: unknown variant",
+        },
+      })}\n`,
+    );
+  });
+
+  const client = new HerdrClient(socketPath, { timeoutMs: 500 });
+
+  await assert.rejects(client.request("unknown.method", {}), (error) => {
+    assert.ok(error instanceof HerdrApiError);
+    assert.equal(error.responseId, "");
+    assert.equal(error.code, "invalid_request");
+    assert.equal(error.message, "invalid request: unknown variant");
+    return true;
+  });
+});
+
+test("request rejects a malformed Herdr error body as invalid JSON", async () => {
+  const socketPath = await startSocketServer((socket) => {
+    socket.end(`${JSON.stringify({ id: "", error: { message: "missing code" } })}\n`);
+  });
+
+  const client = new HerdrClient(socketPath, { timeoutMs: 500 });
+
+  await assert.rejects(client.request("agent.list", {}), HerdrInvalidJsonError);
+});
+
+test("request rejects a success envelope without a result as invalid JSON", async () => {
+  const socketPath = await startSocketServer((socket) => {
+    onRequest(socket, (request) => {
+      socket.end(`${JSON.stringify({ id: request.id })}\n`);
+    });
+  });
+
+  const client = new HerdrClient(socketPath, { timeoutMs: 500 });
+
+  await assert.rejects(client.request("agent.list", {}), HerdrInvalidJsonError);
+});
+
 test("request rejects when the server closes before a complete response", async () => {
   const socketPath = await startSocketServer((socket) => {
     onRequest(socket, () => socket.end('{"id"'));
@@ -183,27 +269,42 @@ test("request times out and closes the connection", async () => {
     assert.equal(error.timeoutMs, 20);
     return true;
   });
-  await socketClosed;
+  await waitFor(socketClosed, 500, "server did not observe the timed-out client connection close");
 });
 
 test("request rejects socket failures as transport errors", async () => {
-  let directory;
-  const socketPath =
-    process.platform === "win32"
-      ? `\\\\.\\pipe\\herdr-agent-pins-missing-${process.pid}-${randomUUID()}`
-      : path.join((directory = await mkdtemp(path.join(os.tmpdir(), "herdr-agent-pins-missing-"))), "api.sock");
-  if (directory !== undefined) {
-    cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  }
+  const directory = await mkdtemp(path.join(os.tmpdir(), "herdr-agent-pins-missing-"));
+  const socketPath = path.join(directory, "api.sock");
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
 
   const client = new HerdrClient(socketPath, { timeoutMs: 500 });
 
   await assert.rejects(client.request("agent.list", {}), (error) => {
     assert.ok(error instanceof HerdrTransportError);
-    assert.equal(error.socketPath, socketPath);
+    assert.equal(
+      error.socketPath,
+      process.platform === "win32" ? windowsPipePathForHerdrSocket(socketPath) : socketPath,
+    );
     assert.ok(error.cause instanceof Error);
     return true;
   });
+});
+
+test("request rejects unserializable params before opening a connection", async () => {
+  let connectionCount = 0;
+  const socketPath = await startSocketServer(() => {
+    connectionCount += 1;
+  });
+  const params = {};
+  params.self = params;
+  const client = new HerdrClient(socketPath, { timeoutMs: 500 });
+
+  await assert.rejects(client.request("pane.report_metadata", params), (error) => {
+    assert.ok(error instanceof HerdrRequestSerializationError);
+    assert.ok(error.cause instanceof TypeError);
+    return true;
+  });
+  assert.equal(connectionCount, 0);
 });
 
 test("listAgents sends the exact agent.list request", async () => {

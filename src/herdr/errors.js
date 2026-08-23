@@ -1,6 +1,6 @@
 export class HerdrInvalidJsonError extends Error {
   constructor(line, options) {
-    super("Herdr returned invalid JSON", options);
+    super("Herdr returned an invalid JSON response", options);
     this.name = "HerdrInvalidJsonError";
     this.line = line;
   }
@@ -16,10 +16,11 @@ export class HerdrMismatchedIdError extends Error {
 }
 
 export class HerdrApiError extends Error {
-  constructor(code, message) {
+  constructor(code, message, responseId) {
     super(message);
     this.name = "HerdrApiError";
     this.code = code;
+    this.responseId = responseId;
   }
 }
 
@@ -36,6 +37,13 @@ export class HerdrTimeoutError extends Error {
     super(`Herdr request timed out after ${timeoutMs} ms`);
     this.name = "HerdrTimeoutError";
     this.timeoutMs = timeoutMs;
+  }
+}
+
+export class HerdrRequestSerializationError extends Error {
+  constructor(cause) {
+    super(`Failed to serialize Herdr request: ${cause.message}`, { cause });
+    this.name = "HerdrRequestSerializationError";
   }
 }
 

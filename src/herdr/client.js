@@ -6,6 +6,7 @@ import {
   HerdrEarlyCloseError,
   HerdrInvalidJsonError,
   HerdrMismatchedIdError,
+  HerdrRequestSerializationError,
   HerdrTimeoutError,
   HerdrTransportError,
 } from "./errors.js";
@@ -15,12 +16,25 @@ export {
   HerdrEarlyCloseError,
   HerdrInvalidJsonError,
   HerdrMismatchedIdError,
+  HerdrRequestSerializationError,
   HerdrTimeoutError,
   HerdrTransportError,
 } from "./errors.js";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Translate Herdr's Windows socket marker path to its `GenericNamespaced` pipe name.
+ *
+ * Herdr's `ipc.rs` preserves the marker path string and prepends `\\.\pipe\`.
+ *
+ * @param {string} socketPath Herdr's filesystem marker path.
+ * @returns {string} The Windows named pipe address accepted by `node:net`.
+ */
+export function windowsPipePathForHerdrSocket(socketPath) {
+  return `\\\\.\\pipe\\${socketPath}`;
+}
 
 export class HerdrClient {
   #socketPath;
@@ -29,14 +43,15 @@ export class HerdrClient {
   /**
    * Create a client for a Unix-domain socket or Windows named pipe.
    *
-   * @param {string} socketPath Socket path supplied by Herdr.
+   * @param {string} socketPath `HERDR_SOCKET_PATH` supplied by Herdr.
    * @param {{ timeoutMs?: number }} [options] Per-request timeout options.
    */
   constructor(socketPath, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
       throw new RangeError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
     }
-    this.#socketPath = socketPath;
+    this.#socketPath =
+      process.platform === "win32" ? windowsPipePathForHerdrSocket(socketPath) : socketPath;
     this.#timeoutMs = timeoutMs;
   }
 
@@ -49,6 +64,12 @@ export class HerdrClient {
    */
   async request(method, params) {
     const id = `agent-pins:${randomUUID()}`;
+    let payload;
+    try {
+      payload = `${JSON.stringify({ id, method, params })}\n`;
+    } catch (cause) {
+      throw new HerdrRequestSerializationError(cause);
+    }
 
     return await new Promise((resolve, reject) => {
       const socket = net.createConnection(this.#socketPath);
@@ -71,7 +92,9 @@ export class HerdrClient {
 
       socket.setEncoding("utf8");
       socket.once("connect", () => {
-        socket.write(`${JSON.stringify({ id, method, params })}\n`);
+        if (!settled && !socket.destroyed) {
+          socket.write(payload);
+        }
       });
       socket.on("data", (chunk) => {
         buffer += chunk;
@@ -88,23 +111,38 @@ export class HerdrClient {
           settle(reject, new HerdrInvalidJsonError(line, { cause }));
           return;
         }
-
-        try {
-          if (response.id !== id) {
-            settle(reject, new HerdrMismatchedIdError(id, response.id));
-            return;
-          }
-          if (response.error !== undefined) {
-            settle(reject, new HerdrApiError(response.error.code, response.error.message));
-            return;
-          }
-          settle(resolve, response.result);
-        } catch (error) {
-          settle(reject, error);
+        if (response === null || typeof response !== "object" || Array.isArray(response)) {
+          settle(reject, new HerdrInvalidJsonError(line));
+          return;
         }
+
+        if (Object.hasOwn(response, "error")) {
+          const error = response.error;
+          if (
+            error === null ||
+            typeof error !== "object" ||
+            Array.isArray(error) ||
+            typeof error.code !== "string" ||
+            typeof error.message !== "string"
+          ) {
+            settle(reject, new HerdrInvalidJsonError(line));
+            return;
+          }
+          settle(reject, new HerdrApiError(error.code, error.message, response.id));
+          return;
+        }
+        if (!Object.hasOwn(response, "result")) {
+          settle(reject, new HerdrInvalidJsonError(line));
+          return;
+        }
+        if (response.id !== id) {
+          settle(reject, new HerdrMismatchedIdError(id, response.id));
+          return;
+        }
+        settle(resolve, response.result);
       });
       socket.once("end", () => settle(reject, new HerdrEarlyCloseError(buffer)));
-      socket.once("error", (cause) =>
+      socket.on("error", (cause) =>
         settle(reject, new HerdrTransportError(this.#socketPath, cause)),
       );
     });
