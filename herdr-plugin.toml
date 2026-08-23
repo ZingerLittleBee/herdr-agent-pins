@@ -1,0 +1,51 @@
+id = "dev.herdr.agent-pins"
+name = "Agent Pins"
+version = "0.1.0"
+min_herdr_version = "0.7.5"
+description = "Persistently pin Agent Sessions to the top of the Agents sidebar."
+platforms = ["linux", "macos", "windows"]
+
+[[startup]]
+command = ["node", "src/cli.js", "sync"]
+
+[[actions]]
+id = "toggle-pin"
+title = "Toggle pin"
+contexts = ["pane"]
+command = ["node", "src/cli.js", "toggle-pin"]
+
+[[actions]]
+id = "move-pin-up"
+title = "Move pin up"
+contexts = ["pane"]
+command = ["node", "src/cli.js", "move-pin-up"]
+
+[[actions]]
+id = "move-pin-down"
+title = "Move pin down"
+contexts = ["pane"]
+command = ["node", "src/cli.js", "move-pin-down"]
+
+[[actions]]
+id = "clear-pins"
+title = "Clear pins"
+contexts = ["global"]
+command = ["node", "src/cli.js", "clear-pins"]
+
+[[actions]]
+id = "sync"
+title = "Sync pins"
+contexts = ["global"]
+command = ["node", "src/cli.js", "sync"]
+
+[[events]]
+on = "pane.agent_detected"
+command = ["node", "src/cli.js", "sync"]
+
+[[events]]
+on = "pane.closed"
+command = ["node", "src/cli.js", "sync"]
+
+[[events]]
+on = "pane.moved"
+command = ["node", "src/cli.js", "sync"]
