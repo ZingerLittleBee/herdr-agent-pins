@@ -331,6 +331,38 @@ test("move-pin-up uses HERDR_PANE_ID and persists the reordered Pins once", asyn
   );
 });
 
+test("move-pin-down dispatches the downward mutation through the real CLI", async (t) => {
+  const stateDirectory = await temporaryDirectory(t);
+  await writeFile(path.join(stateDirectory, "pins.json"), `${JSON.stringify({
+    version: 1,
+    pins: [
+      { rank: 0, identity: { type: "weak", terminalId: "terminal-1" } },
+      { rank: 1, identity: { type: "weak", terminalId: "terminal-2" } },
+    ],
+  })}\n`, "utf8");
+  const liveAgents = [
+    agent(),
+    agent({ terminal_id: "terminal-2", pane_id: "pane-2", revision: 2 }),
+  ];
+  const herdr = await startFakeHerdr(t, (request) => successfulResultFor(request, liveAgents));
+
+  const result = await runCli(["move-pin-down"], {
+    HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({ focused_pane_id: "pane-1" }),
+    HERDR_PLUGIN_STATE_DIR: stateDirectory,
+    HERDR_SOCKET_PATH: herdr.socketPath,
+  });
+
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "Moved Pin down.\n");
+  assert.deepEqual(
+    JSON.parse(await readFile(path.join(stateDirectory, "pins.json"), "utf8")).pins,
+    [
+      { rank: 0, identity: { type: "weak", terminalId: "terminal-2" } },
+      { rank: 1, identity: { type: "weak", terminalId: "terminal-1" } },
+    ],
+  );
+});
+
 test("clear-pins clears every live token and source-clears the Agent view", async (t) => {
   const stateDirectory = await temporaryDirectory(t);
   await writeFile(path.join(stateDirectory, "pins.json"), `${JSON.stringify({
@@ -468,6 +500,25 @@ test("malformed plugin context is rejected before fallback or persistence", asyn
   await assert.rejects(readFile(path.join(stateDirectory, "pins.json")), { code: "ENOENT" });
 });
 
+test("an explicitly empty plugin context is malformed and cannot fall back", async (t) => {
+  const stateDirectory = await temporaryDirectory(t);
+  const herdr = await startFakeHerdr(t, () => {
+    throw new Error("Herdr must not be called for empty context");
+  });
+
+  const result = await runCli(["toggle-pin"], {
+    HERDR_PANE_ID: "pane-1",
+    HERDR_PLUGIN_CONTEXT_JSON: "",
+    HERDR_PLUGIN_STATE_DIR: stateDirectory,
+    HERDR_SOCKET_PATH: herdr.socketPath,
+  });
+
+  assert.equal(result.code, 1);
+  assert.equal(result.stderr, "Error: HERDR_PLUGIN_CONTEXT_JSON is not valid JSON\n");
+  assert.deepEqual(herdr.requests, []);
+  await assert.rejects(readFile(path.join(stateDirectory, "pins.json")), { code: "ENOENT" });
+});
+
 test("missing action target is rejected before Herdr or persistence", async (t) => {
   const stateDirectory = await temporaryDirectory(t);
   const herdr = await startFakeHerdr(t, () => {
@@ -568,4 +619,64 @@ test("sync exits non-zero when the real socket request times out", async (t) => 
   assert.equal(result.code, 1);
   assert.equal(result.stderr, "Error: Herdr request timed out after 5000 ms\n");
   assert.deepEqual(herdr.requests.map((request) => request.method), ["agent.list"]);
+});
+
+test("an older concurrent sync cannot leave a completed mutation hidden", async (t) => {
+  const stateDirectory = await temporaryDirectory(t);
+  const liveAgents = [agent()];
+  let releaseOlderList;
+  const olderListMayRespond = new Promise((resolve) => {
+    releaseOlderList = resolve;
+  });
+  let markOlderListReceived;
+  const olderListReceived = new Promise((resolve) => {
+    markOlderListReceived = resolve;
+  });
+  const herdr = await startFakeHerdr(t, async (request, index) => {
+    if (index === 0) {
+      markOlderListReceived();
+      await olderListMayRespond;
+    }
+    return successfulResultFor(request, liveAgents);
+  });
+
+  const olderSync = runCli(["sync"], {
+    HERDR_PLUGIN_EVENT: "pane.moved",
+    HERDR_PLUGIN_STATE_DIR: stateDirectory,
+    HERDR_SOCKET_PATH: herdr.socketPath,
+  });
+  await olderListReceived;
+
+  const mutation = await runCli(["toggle-pin"], {
+    HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({ focused_pane_id: "pane-1" }),
+    HERDR_PLUGIN_STATE_DIR: stateDirectory,
+    HERDR_SOCKET_PATH: herdr.socketPath,
+  });
+  releaseOlderList();
+  const olderResult = await olderSync;
+
+  assert.equal(mutation.code, 0);
+  assert.equal(olderResult.code, 0);
+  assert.deepEqual(herdr.requests.slice(-2).map(({ method, params }) => ({ method, params })), [
+    {
+      method: "pane.report_metadata",
+      params: {
+        pane_id: "pane-1",
+        source: owner,
+        tokens: { pin_rank: "000000", pin_icon: "●" },
+      },
+    },
+    {
+      method: "agent.view.set",
+      params: {
+        source: owner,
+        sort: [
+          { field: { token: "pin_rank" }, order: "asc" },
+          { field: "workspace_order", order: "asc" },
+          { field: "tab_order", order: "asc" },
+          { field: "pane_order", order: "asc" },
+        ],
+      },
+    },
+  ]);
 });

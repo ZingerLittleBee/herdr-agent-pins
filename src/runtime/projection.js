@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { bindPins } from "../pins/domain.js";
 
 export const PLUGIN_OWNER = "plugin:dev.herdr.agent-pins";
@@ -79,7 +81,12 @@ export async function projectPins(state, sessions, client) {
 }
 
 export async function synchronizePins(store, client) {
-  const state = await store.load();
-  const sessions = await listLiveAgentSessions(client);
-  await projectPins(state, sessions, client);
+  while (true) {
+    const state = await store.load();
+    const sessions = await listLiveAgentSessions(client);
+    await projectPins(state, sessions, client);
+    if (isDeepStrictEqual(await store.load(), state)) {
+      return;
+    }
+  }
 }

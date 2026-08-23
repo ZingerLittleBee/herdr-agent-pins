@@ -3,7 +3,7 @@ import { listLiveAgentSessions, synchronizePins } from "./projection.js";
 
 export function resolveTargetPaneId(environment) {
   const serializedContext = environment.HERDR_PLUGIN_CONTEXT_JSON;
-  if (serializedContext !== undefined && serializedContext.length > 0) {
+  if (serializedContext !== undefined) {
     let context;
     try {
       context = JSON.parse(serializedContext);
