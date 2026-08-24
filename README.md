@@ -54,11 +54,14 @@ Add a plugin action binding to your Herdr `config.toml`:
 
 ```toml
 [[keys.command]]
-key = "prefix+alt+p"
+key = "prefix+u"
 type = "plugin_action"
 command = "dev.bybee.pins.toggle-pin"
 description = "toggle Agent Pin"
 ```
+
+The default keeps the second key unmodified because macOS terminals may translate
+modified printable keys differently depending on terminal and keyboard settings.
 
 Reload the configuration with `herdr server reload-config`.
 
