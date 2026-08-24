@@ -4,7 +4,7 @@ import { bindPins } from "../pins/domain.js";
 
 export const PLUGIN_OWNER = "plugin:dev.bybee.pins";
 
-const PIN_ICON = "●";
+const PIN_ICON = "󰐃";
 const PIN_RANK_WIDTH = 6;
 
 export async function listLiveAgentSessions(client) {

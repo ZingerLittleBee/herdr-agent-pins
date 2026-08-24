@@ -203,7 +203,7 @@ test("toggle-pin persists a strong Pin and projects it through Herdr", async (t)
       params: {
         pane_id: "pane-1",
         source: owner,
-        tokens: { pin_rank: "000000", pin_icon: "●" },
+        tokens: { pin_rank: "000000", pin_icon: "󰐃" },
       },
     },
     {
@@ -325,8 +325,8 @@ test("move-pin-up uses HERDR_PANE_ID and persists the reordered Pins once", asyn
       .filter((request) => request.method === "pane.report_metadata")
       .map((request) => request.params.tokens),
     [
-      { pin_rank: "000001", pin_icon: "●" },
-      { pin_rank: "000000", pin_icon: "●" },
+      { pin_rank: "000001", pin_icon: "󰐃" },
+      { pin_rank: "000000", pin_icon: "󰐃" },
     ],
   );
 });
@@ -470,7 +470,7 @@ test("startup sync silently rebinds strong Pins and leaves weak and missing Pins
       {
         pane_id: "replacement-pane",
         source: owner,
-        tokens: { pin_rank: "000000", pin_icon: "●" },
+        tokens: { pin_rank: "000000", pin_icon: "󰐃" },
       },
       {
         pane_id: "new-pane",
@@ -663,7 +663,7 @@ test("an older concurrent sync cannot leave a completed mutation hidden", async 
       params: {
         pane_id: "pane-1",
         source: owner,
-        tokens: { pin_rank: "000000", pin_icon: "●" },
+        tokens: { pin_rank: "000000", pin_icon: "󰐃" },
       },
     },
     {

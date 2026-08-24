@@ -67,13 +67,13 @@ Reload the configuration with `herdr server reload-config`.
 
 ### Optional pin marker
 
-Pinned sessions are ordered first without any configuration changes. To also show the plugin's `●` marker, add the custom `$pin_icon` token to the expanded desktop Agent rows. The `rows` setting replaces the complete layout, so keep any other tokens you want:
+Pinned sessions are ordered first without any configuration changes. To also show the plugin's `󰐃` marker at the start of the second row, add the custom `$pin_icon` token to the expanded desktop Agent rows. The marker uses a Nerd Font glyph. The `rows` setting replaces the complete layout, so keep any other tokens you want:
 
 ```toml
 [ui.sidebar.agents]
 rows = [
-  ["state_icon", "workspace", "tab", "$pin_icon"],
-  ["agent"],
+  ["state_icon", "workspace", "tab"],
+  [{ token = "$pin_icon", bold = true, dim = false }, "agent"],
 ]
 ```
 

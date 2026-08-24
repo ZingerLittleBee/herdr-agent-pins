@@ -338,7 +338,7 @@ test("reportPaneMetadata sends the exact pane.report_metadata request", async ()
   const params = {
     pane_id: "w1:p1",
     source: "plugin:dev.bybee.pins",
-    tokens: { pin_rank: "000000", pin_icon: "●", obsolete: null },
+    tokens: { pin_rank: "000000", pin_icon: "󰐃", obsolete: null },
   };
 
   const result = await client.reportPaneMetadata(params);
