@@ -79,6 +79,22 @@ rows = [
 
 The marker is display-only. Pin control remains in actions and keybindings, and collapsed and mobile sidebars keep their compact layouts.
 
+### Remote sessions
+
+Herdr's default `--remote` mode uses a filtered snapshot of local keybindings and
+does not send `[[keys.command]]` entries, including `plugin_action` bindings. To
+use Agent Pins remotely, install the plugin and add the keybinding and optional
+marker configuration on the remote Herdr host. Then detach and reattach with the
+remote server's keybindings:
+
+```bash
+herdr --remote <target> --remote-keybindings server
+```
+
+After editing the remote `config.toml`, run `herdr server reload-config` on that
+host before reattaching. Pin state is stored on the remote host where the plugin
+action runs.
+
 ## Identity and recovery
 
 When Herdr reports a native Agent Session identity, the plugin follows that conversation across pane moves, pane replacement, and server restarts. If only a terminal identity is available, the plugin uses it as a fallback for the current Herdr server lifetime. That fallback follows pane moves, but it does not promise recovery after a restart or after the session appears in a different terminal.
