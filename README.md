@@ -40,7 +40,7 @@ Invoke an action with `herdr plugin action invoke dev.bybee.pins.<action-id>` or
 
 | Action ID | Behavior |
 | --- | --- |
-| `toggle-pin` | Add the focused Agent Session to the end of the pinned group, or remove its existing Pin. |
+| `toggle-pin` | Add the focused Agent Session to the top of the pinned group, or remove its existing Pin. |
 | `move-pin-up` | Move the focused pinned Agent Session up by one position. Moving past the first position is a successful no-op. |
 | `move-pin-down` | Move the focused pinned Agent Session down by one position. Moving past the last position is a successful no-op. |
 | `clear-pins` | Remove every saved Pin, clear plugin metadata from live panes, and release the Agent view when this plugin still owns it. |

@@ -21,7 +21,7 @@ const strongSession = {
   },
 };
 
-test("toggle appends a strong Pin for a complete native identity", () => {
+test("toggle adds a strong Pin for a complete native identity", () => {
   const state = togglePin(createPinState(), strongSession);
 
   assert.deepEqual(state, {
@@ -39,6 +39,25 @@ test("toggle appends a strong Pin for a complete native identity", () => {
       },
     ],
   });
+});
+
+test("toggle places a newly pinned Agent Session before existing Pins", () => {
+  const firstPinned = togglePin(createPinState(), strongSession);
+
+  const state = togglePin(firstPinned, {
+    terminalId: "terminal-2",
+  });
+
+  assert.deepEqual(state.pins.map((pin) => [pin.rank, pin.identity]), [
+    [0, { type: "weak", terminalId: "terminal-2" }],
+    [1, {
+      type: "strong",
+      source: "codex",
+      agent: "agent-1",
+      kind: "codex",
+      value: "session-1",
+    }],
+  ]);
 });
 
 test("toggle uses the terminal identity when native identity is incomplete", () => {
@@ -235,8 +254,8 @@ test("toggle removes only the unique live binding and preserves missing Pins", (
     terminalId: "terminal-1",
   };
 
-  assert.equal(bindPins(state, [movedStrongSession])[0].session, null);
-  assert.equal(bindPins(state, [movedStrongSession])[1].session, movedStrongSession);
+  assert.equal(bindPins(state, [movedStrongSession])[0].session, movedStrongSession);
+  assert.equal(bindPins(state, [movedStrongSession])[1].session, null);
   assert.deepEqual(togglePin(state, movedStrongSession), {
     version: 1,
     pins: [{

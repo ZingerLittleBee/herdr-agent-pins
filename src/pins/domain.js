@@ -62,7 +62,7 @@ export function normalizePinRanks(pins) {
 }
 
 /**
- * Toggle the Pin bound to a live Agent Session, appending a new Pin when none exists.
+ * Toggle the Pin bound to a live Agent Session, prepending a new Pin when none exists.
  *
  * @param {PinState} state
  * @param {LiveAgentSession} session
@@ -81,7 +81,7 @@ export function togglePin(state, session) {
     return createPinState(state.pins.filter((_, index) => index !== boundIndex));
   }
 
-  return createPinState([...state.pins, { identity }]);
+  return createPinState([{ identity }, ...state.pins]);
 }
 
 /**
