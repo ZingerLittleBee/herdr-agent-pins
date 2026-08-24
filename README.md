@@ -67,7 +67,14 @@ Reload the configuration with `herdr server reload-config`.
 
 ### Optional pin marker
 
-Pinned sessions are ordered first without any configuration changes. To also show the plugin's `󰐃` marker at the start of the second row, add the custom `$pin_icon` token to the expanded desktop Agent rows. The marker uses a Nerd Font glyph. The `rows` setting replaces the complete layout, so keep any other tokens you want:
+Pinned sessions are ordered first without any configuration changes. The marker
+is optional because Herdr plugins cannot edit `config.toml`: installing or
+reinstalling Agent Pins does not add the marker layout automatically. Configure
+it separately on every machine that runs the Herdr server.
+
+To show the plugin's `󰐃` marker at the start of the second row, add the custom
+`$pin_icon` token to the expanded desktop Agent rows. The `rows` setting replaces
+the complete layout, so keep any other tokens you want:
 
 ```toml
 [ui.sidebar.agents]
@@ -77,7 +84,15 @@ rows = [
 ]
 ```
 
-The marker is display-only. Pin control remains in actions and keybindings, and collapsed and mobile sidebars keep their compact layouts.
+Apply the change without restarting the server:
+
+```bash
+herdr server reload-config
+```
+
+The marker is a Nerd Font glyph, so the terminal must use a Nerd Font. It is
+display-only: Pin control remains in actions and keybindings, and collapsed and
+mobile sidebars keep their compact layouts.
 
 ### Remote sessions
 
@@ -145,7 +160,7 @@ Uninstalling or unlinking unregisters the plugin and source-clears its active cu
 ## Troubleshooting
 
 - **Toggle reports that no Agent Session is available:** focus a pane where Herdr has detected an agent, then retry.
-- **Pinned sessions are ordered but have no marker:** add `$pin_icon` to `ui.sidebar.agents.rows`; custom row tokens appear only in the expanded desktop sidebar.
+- **Pinned sessions are ordered but have no marker on a new machine:** add `$pin_icon` to that machine's `ui.sidebar.agents.rows`, run `herdr server reload-config`, and use a Nerd Font. Plugin installation does not copy UI configuration between machines, and custom row tokens appear only in the expanded desktop sidebar. If the marker is still missing for an existing Pin, invoke `dev.bybee.pins.sync` once.
 - **Another plugin replaced the ordering:** invoke `dev.bybee.pins.sync`. The saved Pins are unaffected.
 - **A fallback Pin is missing after restart:** terminal fallback identity is limited to the previous server lifetime. Toggle the detected session again; native Agent Session identities recover automatically.
 - **An action or background sync failed:** inspect recent plugin runs with `herdr plugin log list --plugin dev.bybee.pins --limit 20`.
