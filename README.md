@@ -29,14 +29,14 @@ herdr plugin link .
 If a Herdr server is already running when you install or link the plugin, invoke `sync` once because registration does not run startup hooks:
 
 ```bash
-herdr plugin action invoke dev.herdr.agent-pins.sync
+herdr plugin action invoke dev.bybee.pins.sync
 ```
 
 Herdr also runs `sync` automatically after the next server restore.
 
 ## Actions
 
-Invoke an action with `herdr plugin action invoke dev.herdr.agent-pins.<action-id>` or bind it to a key.
+Invoke an action with `herdr plugin action invoke dev.bybee.pins.<action-id>` or bind it to a key.
 
 | Action ID | Behavior |
 | --- | --- |
@@ -56,7 +56,7 @@ Add a plugin action binding to your Herdr `config.toml`:
 [[keys.command]]
 key = "prefix+alt+p"
 type = "plugin_action"
-command = "dev.herdr.agent-pins.toggle-pin"
+command = "dev.bybee.pins.toggle-pin"
 description = "toggle Agent Pin"
 ```
 
@@ -87,7 +87,7 @@ Missing Agent Sessions stay saved without appearing in the projected sidebar. A 
 Herdr currently supports one active custom Agent view. Another plugin that owns an Agent view can replace this plugin's ordering, and Agent Pins can replace that plugin's view when it reapplies its projection. Saved Pins remain intact because the view is not the persistence source. Invoke `sync` to reapply Agent Pins:
 
 ```bash
-herdr plugin action invoke dev.herdr.agent-pins.sync
+herdr plugin action invoke dev.bybee.pins.sync
 ```
 
 ## State, updates, and removal
@@ -111,14 +111,14 @@ Herdr refuses to install the GitHub source over a linked checkout. To switch fro
 Remove a GitHub installation with either its plugin ID or source shorthand:
 
 ```bash
-herdr plugin uninstall dev.herdr.agent-pins
+herdr plugin uninstall dev.bybee.pins
 # or: herdr plugin uninstall ZingerLittleBee/herdr-agent-pins
 ```
 
 For a local checkout, unlink it without deleting the checkout:
 
 ```bash
-herdr plugin unlink dev.herdr.agent-pins
+herdr plugin unlink dev.bybee.pins
 ```
 
 Uninstalling or unlinking unregisters the plugin and source-clears its active custom Agent view, without disturbing a view owned by another source. Herdr does not delete the plugin config or state directories, so `pins.json` remains. Previously reported `pin_rank` and `pin_icon` pane metadata also remain, and `$pin_icon` can stay visible when it is present in the configured Agent rows. Run `clear-pins` before removal if you also want to delete the saved Pins and clear those tokens from live panes.
@@ -127,9 +127,9 @@ Uninstalling or unlinking unregisters the plugin and source-clears its active cu
 
 - **Toggle reports that no Agent Session is available:** focus a pane where Herdr has detected an agent, then retry.
 - **Pinned sessions are ordered but have no marker:** add `$pin_icon` to `ui.sidebar.agents.rows`; custom row tokens appear only in the expanded desktop sidebar.
-- **Another plugin replaced the ordering:** invoke `dev.herdr.agent-pins.sync`. The saved Pins are unaffected.
+- **Another plugin replaced the ordering:** invoke `dev.bybee.pins.sync`. The saved Pins are unaffected.
 - **A fallback Pin is missing after restart:** terminal fallback identity is limited to the previous server lifetime. Toggle the detected session again; native Agent Session identities recover automatically.
-- **An action or background sync failed:** inspect recent plugin runs with `herdr plugin log list --plugin dev.herdr.agent-pins --limit 20`.
+- **An action or background sync failed:** inspect recent plugin runs with `herdr plugin log list --plugin dev.bybee.pins --limit 20`.
 
 ## License
 

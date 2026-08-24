@@ -337,7 +337,7 @@ test("reportPaneMetadata sends the exact pane.report_metadata request", async ()
   const client = new HerdrClient(socketPath, { timeoutMs: 500 });
   const params = {
     pane_id: "w1:p1",
-    source: "plugin:dev.herdr.agent-pins",
+    source: "plugin:dev.bybee.pins",
     tokens: { pin_rank: "000000", pin_icon: "●", obsolete: null },
   };
 
@@ -363,7 +363,7 @@ test("setAgentView sends the exact agent.view.set request", async () => {
   });
   const client = new HerdrClient(socketPath, { timeoutMs: 500 });
   const params = {
-    source: "plugin:dev.herdr.agent-pins",
+    source: "plugin:dev.bybee.pins",
     sort: [
       { field: { token: "pin_rank" }, order: "asc" },
       { field: "workspace_order", order: "asc" },
@@ -379,7 +379,7 @@ test("setAgentView sends the exact agent.view.set request", async () => {
   assert.deepEqual(result, {
     type: "agent_view",
     active: true,
-    source: "plugin:dev.herdr.agent-pins",
+    source: "plugin:dev.bybee.pins",
   });
 });
 
@@ -395,7 +395,7 @@ test("clearAgentView sends source-guarded and unconditional requests with unique
   });
   const client = new HerdrClient(socketPath, { timeoutMs: 500 });
 
-  await client.clearAgentView({ source: "plugin:dev.herdr.agent-pins" });
+  await client.clearAgentView({ source: "plugin:dev.bybee.pins" });
   await client.clearAgentView();
 
   assert.deepEqual(
@@ -403,7 +403,7 @@ test("clearAgentView sends source-guarded and unconditional requests with unique
     [
       {
         method: "agent.view.clear",
-        params: { source: "plugin:dev.herdr.agent-pins" },
+        params: { source: "plugin:dev.bybee.pins" },
       },
       { method: "agent.view.clear", params: {} },
     ],

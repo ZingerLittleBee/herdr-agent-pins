@@ -11,7 +11,7 @@ import { windowsPipePathForHerdrSocket } from "../../src/herdr/client.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cliPath = path.join(repositoryRoot, "src", "cli.js");
-const owner = "plugin:dev.herdr.agent-pins";
+const owner = "plugin:dev.bybee.pins";
 
 async function temporaryDirectory(t) {
   const directory = await mkdtemp(path.join(os.tmpdir(), "herdr-agent-pins-runtime-"));
